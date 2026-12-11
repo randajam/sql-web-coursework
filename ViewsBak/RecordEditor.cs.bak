@@ -1,0 +1,216 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Coursework9;
+
+internal sealed class RecordEditor : Window
+{
+    private const decimal MaximumPrice = 9999999999.99m;
+    private const decimal MaximumQuantity = 99999999999.999m;
+
+    private RecordEditor(string title, string buttonText, Control fields, Func<Task> submit, bool deletion = false)
+    {
+        Title = title;
+        Width = 480;
+        MinWidth = 390;
+        MaxHeight = 760;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = Ui.Background;
+
+        var error = Ui.Text(color: Ui.Danger);
+        error.TextWrapping = TextWrapping.Wrap;
+        error.IsVisible = false;
+        var cancel = Ui.Action("Отмена", () => Close(false));
+        cancel.IsCancel = true;
+        var save = new Button { Content = buttonText, IsDefault = !deletion };
+        if (deletion)
+            save.Foreground = Ui.Danger;
+        else
+            save.Classes.Add("accent");
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8,
+            Children = { cancel, save }
+        };
+        var body = new StackPanel
+        {
+            Margin = new Thickness(22),
+            Spacing = 14,
+            Children = { Ui.Heading(title, 23), fields, error, actions }
+        };
+        Content = new ScrollViewer { Content = body };
+
+        var saving = false;
+        Closing += (_, args) => args.Cancel = saving;
+        save.Click += async (_, _) =>
+        {
+            saving = true;
+            save.IsEnabled = false;
+            cancel.IsEnabled = false;
+            fields.IsEnabled = false;
+            error.IsVisible = false;
+            try
+            {
+                await submit();
+                saving = false;
+                Close(true);
+            }
+            catch (Exception exception)
+            {
+                error.Text = Ui.ErrorMessage(exception);
+                error.IsVisible = true;
+            }
+            finally
+            {
+                saving = false;
+                save.IsEnabled = true;
+                cancel.IsEnabled = true;
+                fields.IsEnabled = true;
+            }
+        };
+    }
+
+    internal static Task<bool> ContractAsync(Window owner, RecordsService records, Contract? current)
+    {
+        var supplier = new TextBox { Text = current?.SupplierCode };
+        var signed = DateInput(current?.SignedOn ?? DateOnly.FromDateTime(DateTime.Today));
+        var fields = Fields(
+            Field("Код поставщика", supplier),
+            Field("Дата заключения", signed));
+
+        return new RecordEditor(current is null ? "Новый договор" : $"Договор № {current.ContractNumber}", "Сохранить", fields,
+            () => records.SaveContractAsync(new Contract
+            {
+                ContractNumber = current?.ContractNumber ?? 0,
+                SupplierCode = RequiredText(supplier, "Укажи код поставщика."),
+                SignedOn = RequiredDate(signed, "Укажи дату заключения.")
+            }, current is null)).ShowDialog<bool>(owner);
+    }
+
+    internal static Task<bool> PartAsync(Window owner, RecordsService records, Part? current)
+    {
+        var code = new TextBox { Text = current?.PartCode, IsReadOnly = current is not null };
+        var name = new TextBox { Text = current?.PartName };
+        var unit = new TextBox { Text = current?.UnitOfMeasure ?? "шт." };
+        string[] types = ["покупная", "собственного производства"];
+        var type = new ComboBox { ItemsSource = types, SelectedItem = current?.PartType ?? types[0] };
+        var price = NumberInput(current?.PlannedUnitPrice ?? 0, 0, MaximumPrice, 2);
+        var fields = Fields(Field("Код детали", code), Field("Наименование", name), Field("Тип", type),
+            Field("Единица измерения", unit), Field("Плановая цена за единицу", price));
+
+        return new RecordEditor(current is null ? "Новая деталь" : "Редактирование детали", "Сохранить", fields,
+            () => records.SavePartAsync(new Part
+            {
+                PartCode = RequiredText(code, "Укажи код детали."),
+                PartName = RequiredText(name, "Укажи наименование детали."),
+                PartType = (string)type.SelectedItem!,
+                UnitOfMeasure = RequiredText(unit, "Укажи единицу измерения."),
+                PlannedUnitPrice = RequiredNumber(price, "Укажи плановую цену.")
+            }, current is null)).ShowDialog<bool>(owner);
+    }
+
+    internal static Task<bool> SupplyAsync(Window owner, RecordsService records, Contract contract,
+        IReadOnlyList<Part> parts, PartSupply? current)
+    {
+        var choices = parts.Select(p => new PartChoice(p, $"{p.PartCode} · {p.PartName}")).ToArray();
+        var part = new ComboBox { ItemsSource = choices, IsEnabled = current is null };
+        part.SelectedItem = current is null
+            ? choices.FirstOrDefault()
+            : choices.FirstOrDefault(value => value.Part.PartCode == current.PartCode);
+        var start = DateInput(current?.SupplyStartOn ?? contract.SignedOn);
+        var end = DateInput(current?.SupplyEndOn ?? contract.SignedOn);
+        var unit = new TextBox { Text = current?.UnitOfMeasure, PlaceholderText = "Из справочника деталей" };
+        var quantity = NumberInput(current?.PlannedQuantity ?? 1, 0.001m, MaximumQuantity, 3);
+        var price = NumberInput(current?.UnitPrice ?? 0, 0, MaximumPrice, 2);
+        var fields = Fields(Field("Деталь", part), Field("Начало поставки", start),
+            Field("Окончание поставки", end), Field("Плановое количество", quantity),
+            Field("Договорная цена за единицу", price), Field("Единица измерения", unit));
+
+        return new RecordEditor(current is null ? "Новая поставка" : "Редактирование поставки", "Сохранить", fields,
+            () =>
+            {
+                if (part.SelectedItem is not PartChoice choice)
+                    throw new InvalidOperationException("Выбери деталь из справочника.");
+                var startOn = RequiredDate(start, "Укажи дату начала поставки.");
+                var endOn = RequiredDate(end, "Укажи дату окончания поставки.");
+                if (endOn < startOn)
+                    throw new InvalidOperationException("Дата окончания должна быть не раньше даты начала.");
+
+                return records.SaveSupplyAsync(new PartSupply
+                {
+                    ContractNumber = contract.ContractNumber,
+                    PartCode = choice.Part.PartCode,
+                    UnitOfMeasure = current is null
+                        ? unit.Text?.Trim() ?? ""
+                        : RequiredText(unit, "Укажи единицу измерения."),
+                    SupplyStartOn = startOn,
+                    SupplyEndOn = endOn,
+                    PlannedQuantity = RequiredNumber(quantity, "Укажи плановое количество."),
+                    UnitPrice = RequiredNumber(price, "Укажи договорную цену.")
+                }, current is null);
+            }).ShowDialog<bool>(owner);
+    }
+
+    internal static Task<bool> DeleteAsync(Window owner, string title, string message, Func<Task> delete)
+    {
+        var description = Ui.Text(message);
+        description.TextWrapping = TextWrapping.Wrap;
+        return new RecordEditor(title, "Удалить", description, delete, deletion: true).ShowDialog<bool>(owner);
+    }
+
+    private static StackPanel Fields(params Control[] fields)
+    {
+        var panel = new StackPanel { Spacing = 10 };
+        foreach (var field in fields)
+            panel.Children.Add(field);
+        return panel;
+    }
+
+    private static StackPanel Field(string title, Control input)
+    {
+        AutomationProperties.SetName(input, title);
+        input.HorizontalAlignment = HorizontalAlignment.Stretch;
+        return new StackPanel { Spacing = 4, Children = { Ui.Text(title, 12, Ui.Muted), input } };
+    }
+
+    private static DatePicker DateInput(DateOnly date) => new()
+    {
+        SelectedDate = new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue)),
+        DayFormat = "dd", MonthFormat = "MM", YearFormat = "yyyy"
+    };
+
+    private static NumericUpDown NumberInput(decimal value, decimal minimum, decimal maximum, int decimals) => new()
+    {
+        Minimum = minimum,
+        Maximum = maximum,
+        Value = value,
+        Increment = decimals == 3 ? 0.001m : 0.01m,
+        FormatString = $"F{decimals}",
+        NumberFormat = CultureInfo.GetCultureInfo("ru-RU").NumberFormat,
+        ShowButtonSpinner = false
+    };
+
+    private static DateOnly RequiredDate(DatePicker input, string message) => input.SelectedDate is { } date
+        ? DateOnly.FromDateTime(date.DateTime)
+        : throw new InvalidOperationException(message);
+
+    private static decimal RequiredNumber(NumericUpDown input, string message) =>
+        input.Value ?? throw new InvalidOperationException(message);
+
+    private static string RequiredText(TextBox input, string message) => !string.IsNullOrWhiteSpace(input.Text)
+        ? input.Text.Trim()
+        : throw new InvalidOperationException(message);
+
+    private sealed record PartChoice(Part Part, string Label)
+    {
+        public override string ToString() => Label;
+    }
+}

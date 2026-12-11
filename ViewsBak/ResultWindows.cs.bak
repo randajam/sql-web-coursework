@@ -1,0 +1,214 @@
+using System.Collections;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Coursework9;
+
+internal abstract class GridWindow : Window
+{
+    private readonly StackPanel _toolbar = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly TextBlock _status = Ui.Text(color: Ui.Muted);
+    private bool _loading;
+
+    protected DataGrid Table { get; }
+    protected Controls Actions => _toolbar.Children;
+
+    protected GridWindow(string title, string tableName, params DataGridColumn[] columns)
+    {
+        Title = title;
+        Width = 1020;
+        Height = 620;
+        MinWidth = 640;
+        MinHeight = 440;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = Ui.Background;
+        Table = Ui.Table(tableName, columns);
+
+        var layout = new Grid { RowDefinitions = new("Auto,Auto,*,Auto"), Margin = new Thickness(22) };
+        // layout.Children.Add(Ui.Heading(title, 26));
+
+        var header = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"),
+            ColumnSpacing=12,
+        };
+        var heading = Ui.Heading(title, 26);
+        heading.TextWrapping = TextWrapping.Wrap;
+        header.Children.Add(heading);
+        var closeButton = Ui.Action("Закрыть", () =>
+        {
+            Close();
+        });
+        Grid.SetColumn(closeButton, 1);
+        header.Children.Add(closeButton);
+        layout.Children.Add(header);
+
+
+        _toolbar.Margin = new Thickness(0, 12, 0, 13);
+        Grid.SetRow(_toolbar, 1);
+        layout.Children.Add(_toolbar);
+        var card = Ui.Card(Table, 8);
+        Grid.SetRow(card, 2);
+        layout.Children.Add(card);
+        _status.Margin = new Thickness(0, 10, 0, 0);
+        _status.TextWrapping = TextWrapping.Wrap;
+        Grid.SetRow(_status, 3);
+        layout.Children.Add(_status);
+        Content = layout;
+    }
+
+    protected async Task LoadAsync(Func<Task<IList>> getRows, DataGridColumn[]? columns = null)
+    {
+        if (_loading)
+            return;
+        _loading = true;
+        _toolbar.IsEnabled = false;
+        _status.Foreground = Ui.Muted;
+        _status.Text = "Загрузка…";
+        try
+        {
+            if (columns is not null)
+                Ui.SetColumns(Table, columns);
+            var rows = await getRows();
+            Table.ItemsSource = rows;
+            Ui.TableStatus(_status, rows.Count);
+        }
+        catch (Exception exception)
+        {
+            Table.ItemsSource = null;
+            _status.Foreground = Ui.Danger;
+            _status.Text = Ui.ErrorMessage(exception);
+        }
+        finally
+        {
+            _loading = false;
+            _toolbar.IsEnabled = true;
+        }
+    }
+}
+
+internal sealed class TableBrowserWindow : GridWindow
+{
+    private readonly RecordsService _records;
+    private readonly ComboBox _table = new()
+    {
+        ItemsSource = new[] { "Договоры", "Детали", "Договорные поставки" },
+        SelectedIndex = 0,
+        MinWidth = 220
+    };
+
+    internal TableBrowserWindow(RecordsService records) : base("Таблицы базы", "Выбранная таблица базы")
+    {
+        _records = records;
+        AutomationProperties.SetName(_table, "Таблица базы");
+        Actions.Add(_table);
+        Actions.Add(Ui.Action("Обновить", async () => await LoadTableAsync()));
+        _table.SelectionChanged += async (_, _) => await LoadTableAsync();
+        Opened += async (_, _) => await LoadTableAsync();
+    }
+
+    private Task LoadTableAsync() => _table.SelectedIndex switch
+    {
+        1 => LoadAsync(async () => await _records.GetPartsAsync(), Ui.PartColumns()),
+        2 => LoadAsync(async () => await _records.GetSuppliesAsync(), Ui.SupplyColumns(showContract: true)),
+        _ => LoadAsync(async () => await _records.GetContractsAsync(), Ui.ContractColumns())
+    };
+}
+
+internal sealed class SuppliesViewWindow : GridWindow
+{
+    internal SuppliesViewWindow(RecordsService records) : base("Сводное представление поставок", "Сводное представление",
+        Ui.Column("Договор", nameof(ContractSupplyRow.ContractNumber), 105),
+        Ui.Column("Поставщик", nameof(ContractSupplyRow.SupplierCode), 135),
+        Ui.Column("Заключён", nameof(ContractSupplyRow.SignedOn), 115, "{0:dd.MM.yyyy}"),
+        Ui.Column("Код детали", nameof(ContractSupplyRow.PartCode), 135),
+        Ui.Column("Деталь", nameof(ContractSupplyRow.PartName), 140, expand: true),
+        Ui.Column("Тип детали", nameof(ContractSupplyRow.PartType), 210),
+        Ui.Column("Начало", nameof(ContractSupplyRow.SupplyStartOn), 100, "{0:dd.MM.yyyy}"),
+        Ui.Column("Конец", nameof(ContractSupplyRow.SupplyEndOn), 100, "{0:dd.MM.yyyy}"),
+        Ui.Column("План", nameof(ContractSupplyRow.PlannedQuantity), 95, "{0:0.###}"),
+        Ui.Column("Ед.", nameof(ContractSupplyRow.UnitOfMeasure), 70),
+        Ui.Column("Договорная цена", nameof(ContractSupplyRow.UnitPrice), 135, "{0:N2}"),
+        Ui.Column("Плановая цена", nameof(ContractSupplyRow.PlannedUnitPrice), 135, "{0:N2}"),
+        Ui.Column("Стоимость", nameof(ContractSupplyRow.PlannedLineTotal), 120, "{0:N2}"))
+    {
+        Actions.Add(Ui.Action("Обновить", async () => await LoadAsync(async () => await records.GetViewAsync())));
+        Opened += async (_, _) => await LoadAsync(async () => await records.GetViewAsync());
+    }
+}
+
+internal sealed class TaskWindow : GridWindow
+{
+    private readonly NumericUpDown _year = new()
+    {
+        Value = DateTime.Today.Year,
+        Minimum = 1,
+        Maximum = 9998,
+        FormatString = "0",
+        Width = 110,
+        ShowButtonSpinner = false
+    };
+
+    internal TaskWindow(CourseworkQueries queries, int task) : base(TitleFor(task), "Результаты задачи", ColumnsFor(task))
+    {
+        Func<Task<IList>> loadSql;
+        switch (task)
+        {
+            case 1:
+                AutomationProperties.SetName(_year, "Год заключения договора");
+                Actions.Add(Ui.Text("Год"));
+                Actions.Add(_year);
+                loadSql = async () => await queries.GetTask1SqlAsync(SelectedYear());
+                Actions.Add(Ui.Action("Выполнить SQL", async () => await LoadAsync(loadSql), primary: true));
+                Actions.Add(Ui.Action("Обход ORM-объектов",
+                    async () => await LoadAsync(async () => await queries.GetTask1ObjectsAsync(SelectedYear()))));
+                break;
+            case 2:
+                loadSql = async () => await queries.GetTask2Async();
+                Actions.Add(Ui.Action("Выполнить SQL", async () => await LoadAsync(loadSql), primary: true));
+                break;
+            default:
+                loadSql = async () => await queries.GetTask3SqlAsync();
+                Actions.Add(Ui.Action("Выполнить SQL", async () => await LoadAsync(loadSql), primary: true));
+                Actions.Add(Ui.Action("Обход записей",
+                    async () => await LoadAsync(async () => await queries.GetTask3RecordsAsync())));
+                break;
+        }
+        Opened += async (_, _) => await LoadAsync(loadSql);
+    }
+
+    private int SelectedYear() => _year.Value is { } year && decimal.Truncate(year) == year
+        ? (int)year
+        : throw new InvalidOperationException("Укажи год целым числом.");
+
+    private static string TitleFor(int task) => task switch
+    {
+        1 => "Задача 1. Договоры после 1 мая",
+        2 => "Задача 2. Доля и минимальная цена",
+        _ => "Задача 3. Все покупные детали"
+    };
+
+    private static DataGridColumn[] ColumnsFor(int task) => task switch
+    {
+        1 =>
+        [
+            Ui.Column("Поставщик", nameof(Task1Row.SupplierCode), 150),
+            Ui.Column("Деталь", nameof(Task1Row.PartName), 140, expand: true),
+            Ui.Column("Цена", nameof(Task1Row.Price), 135, "{0:N2}"),
+            Ui.Column("Годовой план", nameof(Task1Row.AnnualPlan), 145, "{0:0.###}")
+        ],
+        2 =>
+        [
+            Ui.Column("Поставщик", nameof(Task2Row.SupplierCode), 140),
+            Ui.Column("Договор", nameof(Task2Row.ContractNumber), 115),
+            Ui.Column("Деталь", nameof(Task2Row.PartName), 140, expand: true),
+            Ui.Column("План", nameof(Task2Row.PlannedQuantity), 110, "{0:0.###}"),
+            Ui.Column("Доля, %", nameof(Task2Row.SharePercent), 105, "{0:N2}"),
+            Ui.Column("Минимальная цена", nameof(Task2Row.MinUnitPrice), 145, "{0:N2}")
+        ],
+        _ => Ui.ContractColumns()
+    };
+}

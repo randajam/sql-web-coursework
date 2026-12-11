@@ -1,0 +1,158 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Coursework9.RecordEditor"
+        Title="Новый договор"
+        Width="480"
+        MinWidth="390"
+        MaxHeight="760"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner">
+
+    <Window.Styles>
+
+        <Style Selector="TextBlock.field-label">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#59636E"/>
+        </Style>
+
+        <Style Selector="DatePicker">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="DayFormat" Value="dd"/>
+            <Setter Property="MonthFormat" Value="MM"/>
+            <Setter Property="YearFormat" Value="yyyy"/>
+        </Style>
+
+        <Style Selector="ComboBox">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+
+        <Style Selector="NumericUpDown">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="ShowButtonSpinner" Value="False"/>
+        </Style>
+
+        <Style Selector="NumericUpDown.price">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="9999999999.99"/>
+            <Setter Property="Increment" Value="0.01"/>
+            <Setter Property="FormatString" Value="F2"/>
+        </Style>
+
+    </Window.Styles>
+
+    <ScrollViewer>
+        <StackPanel Margin="22" Spacing="14">
+
+            <TextBlock x:Name="HeadingText"
+                       FontSize="23"
+                       FontWeight="SemiBold"
+                       Text="Новый договор"
+                       TextWrapping="Wrap"/>
+
+            <StackPanel x:Name="FieldsPanel">
+
+                <StackPanel x:Name="ContractFields" Spacing="10">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Код поставщика"/>
+                        <TextBox x:Name="SupplierInput" AutomationProperties.Name="Код поставщика"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Дата заключения"/>
+                        <DatePicker x:Name="SignedOnInput" AutomationProperties.Name="Дата заключения"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="PartFields" Spacing="10" IsVisible="False">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Код детали"/>
+                        <TextBox x:Name="PartCodeInput" AutomationProperties.Name="Код детали"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Наименование"/>
+                        <TextBox x:Name="PartNameInput" AutomationProperties.Name="Наименование"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Тип"/>
+                        <ComboBox x:Name="PartTypeInput" AutomationProperties.Name="Тип" SelectedIndex="0">
+                            <ComboBoxItem Content="покупная"/>
+                            <ComboBoxItem Content="собственного производства"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Единица измерения"/>
+                        <TextBox x:Name="PartUnitInput" AutomationProperties.Name="Единица измерения" Text="шт."/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Плановая цена за единицу"/>
+                        <NumericUpDown x:Name="PartPriceInput"
+                                       Classes="price"
+                                       AutomationProperties.Name="Плановая цена за единицу"
+                                       Value="0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="SupplyFields" Spacing="10" IsVisible="False">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Деталь"/>
+                        <ComboBox x:Name="SupplyPartInput" AutomationProperties.Name="Деталь"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Начало поставки"/>
+                        <DatePicker x:Name="SupplyStartInput" AutomationProperties.Name="Начало поставки"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Окончание поставки"/>
+                        <DatePicker x:Name="SupplyEndInput" AutomationProperties.Name="Окончание поставки"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Плановое количество"/>
+                        <NumericUpDown x:Name="SupplyQuantityInput"
+                                       AutomationProperties.Name="Плановое количество"
+                                       Minimum="0.001"
+                                       Maximum="99999999999.999"
+                                       Increment="0.001"
+                                       FormatString="F3"
+                                       Value="1"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Договорная цена за единицу"/>
+                        <NumericUpDown x:Name="SupplyPriceInput"
+                                       Classes="price"
+                                       AutomationProperties.Name="Договорная цена за единицу"
+                                       Value="0"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="field-label" Text="Единица измерения"/>
+                        <TextBox x:Name="SupplyUnitInput"
+                                 AutomationProperties.Name="Единица измерения"
+                                 PlaceholderText="Из справочника деталей"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock x:Name="DeleteMessage" TextWrapping="Wrap" IsVisible="False"/>
+
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText"
+                       Foreground="#C62828"
+                       TextWrapping="Wrap"
+                       IsVisible="False"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="CancelButton" Content="Отмена" IsCancel="True" Click="OnCancelClick"/>
+                <Button x:Name="SaveButton"
+                        Content="Сохранить"
+                        Classes="accent"
+                        IsDefault="True"
+                        Click="OnSubmitClick"/>
+                <Button x:Name="DeleteButton"
+                        Content="Удалить"
+                        Foreground="#C62828"
+                        IsVisible="False"
+                        Click="OnSubmitClick"/>
+            </StackPanel>
+
+        </StackPanel>
+    </ScrollViewer>
+
+</Window>

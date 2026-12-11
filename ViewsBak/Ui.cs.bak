@@ -1,0 +1,131 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Coursework9;
+
+internal static class Ui
+{
+    internal static readonly IBrush Background = new SolidColorBrush(Color.Parse("#F4F7FA"));
+    internal static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#142A40"));
+    internal static readonly IBrush Muted = new SolidColorBrush(Color.Parse("#4E6579"));
+    internal static readonly IBrush Outline = new SolidColorBrush(Color.Parse("#DCE5ED"));
+    internal static readonly IBrush Danger = new SolidColorBrush(Color.Parse("#9D332D"));
+
+    internal static TextBlock Text(string text = "", double size = 14, IBrush? color = null) => new()
+    {
+        Text = text,
+        FontSize = size,
+        Foreground = color ?? Ink,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    internal static TextBlock Heading(string text, double size = 20)
+    {
+        var heading = Text(text, size);
+        heading.FontWeight = FontWeight.SemiBold;
+        return heading;
+    }
+
+    internal static Border Card(Control child, double padding = 16) => new()
+    {
+        Child = child,
+        Background = Brushes.White,
+        BorderBrush = Outline,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(padding)
+    };
+
+    internal static Button Action(string text, Action onClick, bool primary = false)
+    {
+        var button = new Button { Content = text };
+        if (primary)
+            button.Classes.Add("accent");
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    internal static MenuItem MenuAction(string title, Action action)
+    {
+        var item = new MenuItem { Header = title };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    internal static DataGrid Table(string name, params DataGridColumn[] columns)
+    {
+        var table = new DataGrid
+        {
+            AutoGenerateColumns = false,
+            IsReadOnly = true,
+            HeadersVisibility = DataGridHeadersVisibility.Column,
+            GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
+            HorizontalGridLinesBrush = Outline,
+            SelectionMode = DataGridSelectionMode.Single,
+            RowHeight = 38,
+            MinHeight = 130
+        };
+        AutomationProperties.SetName(table, name);
+        SetColumns(table, columns);
+        return table;
+    }
+
+    internal static void SetColumns(DataGrid table, IEnumerable<DataGridColumn> columns)
+    {
+        table.ItemsSource = null;
+        table.Columns.Clear();
+        foreach (var column in columns)
+            table.Columns.Add(column);
+    }
+
+    internal static DataGridColumn Column(string label, string property, double width = 112,
+        string? format = null, bool expand = false) => new DataGridTextColumn
+    {
+        Header = label,
+        Binding = new ReflectionBinding(property)
+        {
+            StringFormat = format,
+            ConverterCulture = CultureInfo.GetCultureInfo("ru-RU")
+        },
+        Width = expand ? new DataGridLength(1, DataGridLengthUnitType.Star) : new DataGridLength(width),
+        MinWidth = expand ? width : 64
+    };
+
+    internal static DataGridColumn[] ContractColumns() =>
+    [
+        Column("Договор", nameof(Contract.ContractNumber), 105),
+        Column("Поставщик", nameof(Contract.SupplierCode), 105, expand: true),
+        Column("Заключён", nameof(Contract.SignedOn), 135, "{0:dd.MM.yyyy}")
+    ];
+
+    internal static DataGridColumn[] PartColumns() =>
+    [
+        Column("Код детали", nameof(Part.PartCode), 145),
+        Column("Наименование", nameof(Part.PartName), 130, expand: true),
+        Column("Тип", nameof(Part.PartType), 180),
+        Column("Ед. изм.", nameof(Part.UnitOfMeasure), 85),
+        Column("Плановая цена", nameof(Part.PlannedUnitPrice), 135, "{0:N2}")
+    ];
+
+    internal static DataGridColumn[] SupplyColumns(bool showContract) =>
+    [
+        .. (showContract ? new[] { Column("Договор", nameof(PartSupply.ContractNumber), 105) } : []),
+        Column("Деталь", "Part.PartName", 120, expand: true),
+        Column("План", nameof(PartSupply.PlannedQuantity), 92, "{0:0.###}"),
+        Column("Ед.", nameof(PartSupply.UnitOfMeasure), 70),
+        Column("Цена", nameof(PartSupply.UnitPrice), 95, "{0:N2}"),
+        Column("Начало", nameof(PartSupply.SupplyStartOn), 100, "{0:dd.MM.yyyy}"),
+        Column("Конец", nameof(PartSupply.SupplyEndOn), 100, "{0:dd.MM.yyyy}")
+    ];
+
+    internal static void TableStatus(TextBlock status, int count) =>
+        status.Text = count == 0 ? "Записей пока нет" : $"Строк: {count}";
+
+    internal static string ErrorMessage(Exception error) => error.GetBaseException().Message;
+
+}

@@ -1,0 +1,295 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Coursework9;
+
+public sealed class MainWindow : Window
+{
+    private readonly RecordsService _records;
+    private readonly CourseworkQueries _queries;
+    private readonly DataGrid _contracts = Ui.Table("Договоры", Ui.ContractColumns());
+    private readonly DataGrid _supplies = Ui.Table("Поставки выбранного договора", Ui.SupplyColumns(showContract: false));
+    private readonly DataGrid _parts = Ui.Table("Справочник деталей", Ui.PartColumns());
+    private readonly TabControl _tabs = new();
+    private readonly TextBlock _summary = Ui.Text(color: Ui.Muted);
+    private readonly TextBlock _status = Ui.Text("Подключение к базе…", 13, Ui.Muted);
+    private readonly TextBlock _suppliesTitle = Ui.Heading("Поставки договора");
+    private readonly List<Control> _contractActions = [];
+    private readonly List<Control> _supplyActions = [];
+    private readonly List<Control> _partActions = [];
+    private Button _newSupply = null!;
+    private bool _busy;
+
+    public MainWindow(RecordsService records, CourseworkQueries queries)
+    {
+        _records = records;
+        _queries = queries;
+        Title = "Договорные поставки деталей";
+        Width = 1190;
+        Height = 750;
+        MinWidth = 900;
+        MinHeight = 570;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = Ui.Background;
+        Content = BuildContent();
+
+        _contracts.SelectionChanged += async (_, _) =>
+        {
+            UpdateActions();
+            if (!_busy)
+                await RunAsync(ReloadSuppliesAsync);
+        };
+        _parts.SelectionChanged += (_, _) => UpdateActions();
+        _supplies.SelectionChanged += (_, _) => UpdateActions();
+        Opened += async (_, _) => await RunAsync(RefreshAsync);
+        UpdateActions();
+    }
+
+    private Control BuildContent()
+    {
+        var title = Ui.Heading(Title!, 30);
+        var heading = new Grid { ColumnDefinitions = new("*,Auto") };
+        heading.Children.Add(title);
+        var menu = BuildMenu();
+        Grid.SetColumn(menu, 1);
+        heading.Children.Add(menu);
+
+        var masterDetail = new Grid { ColumnDefinitions = new("0.40*,0.60*") };
+        var contractPanel = Section(Ui.Heading("Договоры"), _contracts, BuildContractActions());
+        contractPanel.Margin = new Thickness(0, 0, 10, 0);
+        masterDetail.Children.Add(contractPanel);
+        _summary.TextWrapping = TextWrapping.Wrap;
+        var summaryLabel = new Label { Content = _summary, Padding = new Thickness(0) };
+        var supplyPanel = Section(_suppliesTitle, _supplies, BuildSupplyActions(), summaryLabel);
+        supplyPanel.Margin = new Thickness(4, 0, 0, 0);
+        Grid.SetColumn(supplyPanel, 1);
+        masterDetail.Children.Add(supplyPanel);
+
+        _tabs.Items.Add(new TabItem { Header = "Договоры и поставки", Content = masterDetail });
+        _tabs.Items.Add(new TabItem { Header = "Справочник деталей", Content = Section(Ui.Heading("Детали"), _parts, BuildPartActions()) });
+        _tabs.SelectedIndex = 0;
+        _tabs.Margin = new Thickness(0, 16, 0, 14);
+
+        _status.TextWrapping = TextWrapping.Wrap;
+        var root = new Grid { RowDefinitions = new("Auto,*,Auto"), Margin = new Thickness(24, 21, 24, 15) };
+        root.Children.Add(heading);
+        Grid.SetRow(_tabs, 1);
+        root.Children.Add(_tabs);
+        Grid.SetRow(_status, 2);
+        root.Children.Add(_status);
+        return root;
+    }
+
+    private Menu BuildMenu()
+    {
+        var data = new MenuItem { Header = "Данные" };
+        data.Items.Add(Ui.MenuAction("Обновить", async () => await RunAsync(RefreshAsync)));
+        data.Items.Add(Ui.MenuAction("Все таблицы", () => new TableBrowserWindow(_records).Show(this)));
+        data.Items.Add(Ui.MenuAction("Сводное представление", () => new SuppliesViewWindow(_records).Show(this)));
+
+        var tasks = new MenuItem { Header = "Задачи" };
+        tasks.Items.Add(Ui.MenuAction("1. Договоры после 1 мая", () => new TaskWindow(_queries, 1).Show(this)));
+        tasks.Items.Add(Ui.MenuAction("2. Доля и минимальная цена", () => new TaskWindow(_queries, 2).Show(this)));
+        tasks.Items.Add(Ui.MenuAction("3. Все покупные детали", () => new TaskWindow(_queries, 3).Show(this)));
+        return new Menu
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Items = { data, tasks }
+        };
+    }
+
+    private static Border Section(TextBlock title, DataGrid table, Control actions, Control? footer = null)
+    {
+        var body = new Grid { RowDefinitions = new("Auto,Auto,*,Auto") };
+        body.Children.Add(title);
+        actions.Margin = new Thickness(0, 11, 0, 10);
+        Grid.SetRow(actions, 1);
+        body.Children.Add(actions);
+        Grid.SetRow(table, 2);
+        body.Children.Add(table);
+        if (footer is not null)
+        {
+            footer.Margin = new Thickness(0, 12, 0, 0);
+            Grid.SetRow(footer, 3);
+            body.Children.Add(footer);
+        }
+        return Ui.Card(body);
+    }
+
+    private Control BuildContractActions()
+    {
+        var add = Ui.Action("Добавить", async () => await RunAsync(async () =>
+        {
+            if (await RecordEditor.ContractAsync(this, _records, null))
+                await ReloadContractsAsync();
+        }), primary: true);
+        var edit = Ui.Action("Изменить", async () => await RunAsync(async () =>
+        {
+            if (_contracts.SelectedItem is Contract contract && await RecordEditor.ContractAsync(this, _records, contract))
+                await ReloadContractsAsync();
+        }));
+        var delete = Ui.Action("Удалить", async () => await RunAsync(async () =>
+        {
+            if (_contracts.SelectedItem is Contract contract && await RecordEditor.DeleteAsync(this,
+                    "Удаление договора", $"Удалить договор № {contract.ContractNumber} и его поставки?",
+                    () => _records.DeleteContractAsync(contract.ContractNumber)))
+                await ReloadContractsAsync();
+        }));
+        _contractActions.AddRange([edit, delete]);
+        return Actions(add, edit, delete);
+    }
+
+    private Control BuildSupplyActions()
+    {
+        _newSupply = Ui.Action("Добавить", async () => await EditSupplyAsync(null), primary: true);
+        var edit = Ui.Action("Изменить", async () =>
+        {
+            if (_supplies.SelectedItem is PartSupply supply)
+                await EditSupplyAsync(supply);
+        });
+        var delete = Ui.Action("Удалить", async () => await RunAsync(async () =>
+        {
+            if (_supplies.SelectedItem is PartSupply supply && await RecordEditor.DeleteAsync(this,
+                    "Удаление поставки", $"Удалить поставку детали {supply.PartCode} по договору № {supply.ContractNumber}?",
+                    () => _records.DeleteSupplyAsync(supply.ContractNumber, supply.PartCode)))
+                await ReloadSuppliesAsync();
+        }));
+        var summary = Ui.Action("Итоги договора", async () => await RunAsync(async () =>
+        {
+            if (_contracts.SelectedItem is Contract contract)
+            {
+                var totals = await _queries.GetSummaryAsync(contract.ContractNumber);
+                var culture = CultureInfo.GetCultureInfo("ru-RU");
+                _summary.Text = $"Позиций: {totals.SupplyCount} · Стоимость: {totals.TotalCost.ToString("N2", culture)}";
+            }
+        }));
+        _contractActions.Add(summary);
+        _supplyActions.AddRange([edit, delete]);
+        return Actions(_newSupply, edit, delete, summary);
+    }
+
+    private Control BuildPartActions()
+    {
+        var add = Ui.Action("Добавить", async () => await RunAsync(async () =>
+        {
+            if (await RecordEditor.PartAsync(this, _records, null))
+                await RefreshAsync();
+        }), primary: true);
+        var edit = Ui.Action("Изменить", async () => await RunAsync(async () =>
+        {
+            if (_parts.SelectedItem is Part part && await RecordEditor.PartAsync(this, _records, part))
+                await RefreshAsync();
+        }));
+        var delete = Ui.Action("Удалить", async () => await RunAsync(async () =>
+        {
+            if (_parts.SelectedItem is Part part && await RecordEditor.DeleteAsync(this,
+                    "Удаление детали", $"Удалить деталь «{part.PartName}» и её договорные поставки?",
+                    () => _records.DeletePartAsync(part.PartCode)))
+                await RefreshAsync();
+        }));
+        _partActions.AddRange([edit, delete]);
+        return Actions(add, edit, delete);
+    }
+
+    private static WrapPanel Actions(params Button[] buttons)
+    {
+        var actions = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var button in buttons)
+        {
+            button.Margin = new Thickness(0, 0, 7, 4);
+            actions.Children.Add(button);
+        }
+        return actions;
+    }
+
+    private async Task EditSupplyAsync(PartSupply? current) => await RunAsync(async () =>
+    {
+        if (_contracts.SelectedItem is not Contract contract)
+            return;
+        var parts = await _records.GetPartsAsync();
+        if (parts.Count == 0)
+            throw new InvalidOperationException("Сначала добавь деталь в справочник.");
+        if (await RecordEditor.SupplyAsync(this, _records, contract, parts, current))
+            await ReloadSuppliesAsync();
+    });
+
+    private async Task RefreshAsync()
+    {
+        var selectedCode = (_parts.SelectedItem as Part)?.PartCode;
+        var parts = await _records.GetPartsAsync();
+        _parts.ItemsSource = parts;
+        _parts.SelectedItem = parts.Find(p => p.PartCode == selectedCode) ?? parts.FirstOrDefault();
+        await ReloadContractsAsync();
+    }
+
+    private async Task ReloadContractsAsync()
+    {
+        var selectedNumber = (_contracts.SelectedItem as Contract)?.ContractNumber;
+        var contracts = await _records.GetContractsAsync();
+        _contracts.ItemsSource = contracts;
+        _contracts.SelectedItem = contracts.Find(contract => contract.ContractNumber == selectedNumber) ?? contracts.FirstOrDefault();
+        await ReloadSuppliesAsync();
+    }
+
+    private async Task ReloadSuppliesAsync()
+    {
+        var contract = _contracts.SelectedItem as Contract;
+        var selected = _supplies.SelectedItem as PartSupply;
+        _summary.Text = "";
+        _suppliesTitle.Text = contract is null ? "Поставки договора" : $"Поставки договора № {contract.ContractNumber}";
+        _supplies.ItemsSource = null;
+        if (contract is null)
+        {
+            _summary.Text = "Выбери договор.";
+            return;
+        }
+
+        var supplies = await _records.GetSuppliesAsync(contract.ContractNumber);
+        _supplies.ItemsSource = supplies;
+        _supplies.SelectedItem = selected?.ContractNumber == contract.ContractNumber
+            ? supplies.Find(s => s.PartCode == selected.PartCode)
+            : null;
+        if (supplies.Count == 0)
+            _summary.Text = "У договора пока нет поставок.";
+    }
+
+    private void UpdateActions()
+    {
+        foreach (var control in _contractActions)
+            control.IsEnabled = _contracts.SelectedItem is Contract;
+        foreach (var control in _supplyActions)
+            control.IsEnabled = _supplies.SelectedItem is PartSupply;
+        foreach (var control in _partActions)
+            control.IsEnabled = _parts.SelectedItem is Part;
+        _newSupply.IsEnabled = _contracts.SelectedItem is Contract;
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _tabs.IsEnabled = false;
+        _status.Foreground = Ui.Muted;
+        _status.Text = "Загрузка…";
+        try
+        {
+            await action();
+            _status.Text = "";
+        }
+        catch (Exception exception)
+        {
+            _status.Foreground = Ui.Danger;
+            _status.Text = Ui.ErrorMessage(exception);
+        }
+        finally
+        {
+            _busy = false;
+            _tabs.IsEnabled = true;
+            UpdateActions();
+        }
+    }
+}

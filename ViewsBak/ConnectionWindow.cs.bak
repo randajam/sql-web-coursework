@@ -1,0 +1,136 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Npgsql;
+
+namespace Coursework9;
+
+internal sealed class ConnectionWindow : Window
+{
+    private readonly TextBox _host = new() { Text = "127.0.0.1" };
+    private readonly TextBox _port = new() { Text = "5432" };
+    private readonly TextBox _database = new() { Text = "coursework9" };
+    private readonly TextBox _username = new() { Text = "coursework9" };
+    private readonly TextBox _password = new() { PasswordChar = '●' };
+    private readonly Button _connect = new() { Content = "Подключиться", IsDefault = true };
+    private readonly TextBlock _status = new()
+    {
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = new SolidColorBrush(Color.Parse("#9C312F")),
+        FontSize = 13
+    };
+
+    public event Action<NpgsqlDataSource>? Connected;
+
+    public ConnectionWindow()
+    {
+        Title = "Договорные поставки деталей";
+        Width = 480;
+        MinWidth = 390;
+        SizeToContent = SizeToContent.Height;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Background = new SolidColorBrush(Color.Parse("#F4F7FA"));
+
+        _connect.Classes.Add("accent");
+        _connect.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _connect.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _connect.Click += async (_, _) => await ConnectAsync();
+        Opened += (_, _) => _password.Focus();
+
+        var address = new Grid { ColumnDefinitions = new ColumnDefinitions("*,100"), ColumnSpacing = 12 };
+        address.Children.Add(Field("Сервер", _host));
+        var port = Field("Порт", _port);
+        Grid.SetColumn(port, 1);
+        address.Children.Add(port);
+
+        Content = new Border
+        {
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.Parse("#bbd6ed")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(24),
+            Padding = new Thickness(24),
+            Child = new StackPanel
+            {
+                Spacing = 13,
+                Children =
+                {
+                    new TextBlock { Text = "Подключение к PostgreSQL", FontSize = 22, FontWeight = FontWeight.SemiBold },
+                    address,
+                    Field("База данных", _database),
+                    Field("Пользователь", _username),
+                    Field("Пароль", _password),
+                    _status,
+                    _connect
+                }
+            }
+        };
+    }
+
+    private static StackPanel Field(string label, TextBox input) => new()
+    {
+        Spacing = 4,
+        Children = { new Label { Content = label, Target = input, Padding = new Thickness(0) }, input }
+    };
+
+    private async Task ConnectAsync()
+    {
+        _status.Text = null;
+        if (string.IsNullOrWhiteSpace(_host.Text)
+            || string.IsNullOrWhiteSpace(_database.Text)
+            || string.IsNullOrWhiteSpace(_username.Text)
+            || !int.TryParse(_port.Text, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port is < 1 or > 65535)
+        {
+            _status.Text = "Укажи сервер, базу, пользователя и порт от 1 до 65535.";
+            return;
+        }
+
+        _connect.IsEnabled = false;
+        _connect.Content = "Подключение…";
+        NpgsqlDataSource? source = null;
+        try
+        {
+            var settings = new NpgsqlConnectionStringBuilder
+            {
+                Host = _host.Text.Trim(),
+                Port = port,
+                Database = _database.Text.Trim(),
+                Username = _username.Text.Trim(),
+                Password = _password.Text,
+                Timeout = 5
+            };
+            source = NpgsqlDataSource.Create(settings.ConnectionString);
+
+            await using (var connection = await source.OpenConnectionAsync())
+            {
+                if (!IsVisible)
+                    return;
+            }
+
+            _password.Text = null;
+            Connected?.Invoke(source);
+            source = null;
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.InvalidPassword)
+        {
+            _status.Text = "PostgreSQL не принял пароль. Проверь имя пользователя и пароль.";
+            _password.Focus();
+        }
+        catch (Exception exception) when (exception is NpgsqlException or ArgumentException or TimeoutException)
+        {
+            _status.Text = $"Ошибка подключения. {exception.Message}";
+        }
+        finally
+        {
+            if (source is not null)
+                await source.DisposeAsync();
+
+            _connect.Content = "Подключиться";
+            _connect.IsEnabled = true;
+        }
+    }
+}

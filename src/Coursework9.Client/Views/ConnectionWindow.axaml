@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Coursework9.ConnectionWindow"
+        Title="Подключение к PostgreSQL"
+        Width="400"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterScreen">
+
+    <StackPanel Margin="20" Spacing="8">
+        <TextBlock Text="Подключение к PostgreSQL"/>
+
+        <TextBlock Text="Сервер"/>
+        <TextBox x:Name="HostInput"
+                 Text="127.0.0.1"/>
+
+        <TextBlock Text="Порт"/>
+        <TextBox x:Name="PortInput"
+                 Text="5432"/>
+
+        <TextBlock Text="База данных"/>
+        <TextBox x:Name="DatabaseInput"
+                 Text="coursework9"/>
+
+        <TextBlock Text="Пользователь"/>
+        <TextBox x:Name="UsernameInput"
+                 Text="coursework9"/>
+
+        <TextBlock Text="Пароль"/>
+        <TextBox x:Name="PasswordInput"
+                 PasswordChar="●"/>
+
+        <Button x:Name="ConnectButton"
+                Content="Подключиться"
+                Click="OnConnectClick"
+                IsDefault="True"/>
+
+        <TextBlock x:Name="StatusText"
+                   TextWrapping="Wrap"/>
+
+    </StackPanel>
+
+</Window>

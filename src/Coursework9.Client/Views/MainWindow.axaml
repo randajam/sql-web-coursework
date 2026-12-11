@@ -1,0 +1,323 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:model="using:Coursework9"
+        x:Class="Coursework9.MainWindow"
+        Title="Договорные поставки деталей"
+        Width="1190"
+        Height="750"
+        MinWidth="900"
+        MinHeight="570"
+        WindowStartupLocation="CenterScreen">
+
+    <!-- Общие настройки элементов интерфейса -->
+    <Window.Styles>
+
+        <Style Selector="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="SelectionMode" Value="Single"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+        </Style>
+
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+
+        <Style Selector="WrapPanel > Button">
+            <Setter Property="Margin" Value="0,0,6,4"/>
+        </Style>
+
+        <Style Selector="Button.add">
+            <Setter Property="Background" Value="#2E7D32"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <Style Selector="Button.edit">
+            <Setter Property="Background" Value="#1565C0"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+        <Style Selector="Button.delete">
+            <Setter Property="Background" Value="#C62828"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="15">
+
+        <!-- Верхнее меню -->
+        <Menu Grid.Row="0">
+
+            <MenuItem Header="Данные">
+                <MenuItem Header="Обновить"
+                          Click="OnRefreshClick"/>
+
+                <MenuItem Header="Все таблицы"
+                          Click="OnAllTablesClick"/>
+
+                <MenuItem Header="Сводное представление"
+                          Click="OnSuppliesViewClick"/>
+            </MenuItem>
+
+            <MenuItem Header="Задачи">
+                <MenuItem Header="1. Договоры после 1 мая"
+                          Click="OnTask1Click"/>
+
+                <MenuItem Header="2. Доля и минимальная цена"
+                          Click="OnTask2Click"/>
+
+                <MenuItem Header="3. Все покупные детали"
+                          Click="OnTask3Click"/>
+            </MenuItem>
+
+        </Menu>
+
+        <!-- Основная область -->
+        <TabControl Grid.Row="1"
+                    x:Name="MainTabs"
+                    Margin="0,10">
+
+            <!-- Вкладка договоров и поставок -->
+            <TabItem Header="Договоры и поставки">
+
+                <Grid ColumnDefinitions="2*,3*"
+                      ColumnSpacing="12"
+                      Margin="5">
+
+                    <!-- Договоры -->
+                    <Grid Grid.Column="0"
+                          RowDefinitions="Auto,Auto,*"
+                          RowSpacing="8">
+
+                        <TextBlock Grid.Row="0"
+                                   Classes="heading"
+                                   Text="Договоры"/>
+
+                        <WrapPanel Grid.Row="1">
+
+                            <Button Content="Добавить"
+                                    Classes="add"
+                                    Click="OnAddContractClick"/>
+
+                            <Button x:Name="EditContractButton"
+                                    Content="Изменить"
+                                    Classes="edit"
+                                    Click="OnEditContractClick"/>
+
+                            <Button x:Name="DeleteContractButton"
+                                    Content="Удалить"
+                                    Classes="delete"
+                                    Click="OnDeleteContractClick"/>
+
+                        </WrapPanel>
+
+                        <DataGrid Grid.Row="2"
+                                  x:Name="ContractsGrid">
+
+                            <DataGrid.Columns>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:Contract"
+                                    Header="Договор"
+                                    Binding="{CompiledBinding ContractNumber, Mode=OneWay}"
+                                    Width="105"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:Contract"
+                                    Header="Поставщик"
+                                    Binding="{CompiledBinding SupplierCode, Mode=OneWay}"
+                                    Width="*"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:Contract"
+                                    Header="Заключён"
+                                    Binding="{CompiledBinding SignedOn,
+                                        Mode=OneWay,
+                                        StringFormat='{}{0:dd.MM.yyyy}'}"
+                                    Width="135"/>
+
+                            </DataGrid.Columns>
+
+                        </DataGrid>
+
+                    </Grid>
+
+                    <!-- Поставки выбранного договора -->
+                    <Grid Grid.Column="1"
+                          RowDefinitions="Auto,Auto,*,Auto"
+                          RowSpacing="8">
+
+                        <TextBlock Grid.Row="0"
+                                   x:Name="SuppliesTitle"
+                                   Classes="heading"
+                                   Text="Поставки договора"/>
+
+                        <WrapPanel Grid.Row="1">
+
+                            <Button x:Name="AddSupplyButton"
+                                    Content="Добавить"
+                                    Classes="add"
+                                    Click="OnAddSupplyClick"/>
+
+                            <Button x:Name="EditSupplyButton"
+                                    Content="Изменить"
+                                    Classes="edit"
+                                    Click="OnEditSupplyClick"/>
+
+                            <Button x:Name="DeleteSupplyButton"
+                                    Content="Удалить"
+                                    Classes="delete"
+                                    Click="OnDeleteSupplyClick"/>
+
+                            <Button x:Name="SummaryButton"
+                                    Content="Итоги договора"
+                                    Click="OnSummaryClick"/>
+
+                        </WrapPanel>
+
+                        <DataGrid Grid.Row="2"
+                                  x:Name="SuppliesGrid">
+
+                            <DataGrid.Columns>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="Деталь"
+                                    Binding="{CompiledBinding Part.PartName, Mode=OneWay}"
+                                    Width="*"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="План"
+                                    Binding="{CompiledBinding PlannedQuantity, Mode=OneWay,
+                                        StringFormat='{}{0:0.###}'}"
+                                    Width="92"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="Ед."
+                                    Binding="{CompiledBinding UnitOfMeasure, Mode=OneWay}"
+                                    Width="70"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="Цена"
+                                    Binding="{CompiledBinding UnitPrice, Mode=OneWay,
+                                        StringFormat='{}{0:N2}'}"
+                                    Width="95"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="Начало"
+                                    Binding="{CompiledBinding SupplyStartOn, Mode=OneWay,
+                                        StringFormat='{}{0:dd.MM.yyyy}'}"
+                                    Width="100"/>
+
+                                <DataGridTextColumn
+                                    x:DataType="model:PartSupply"
+                                    Header="Конец"
+                                    Binding="{CompiledBinding SupplyEndOn, Mode=OneWay,
+                                        StringFormat='{}{0:dd.MM.yyyy}'}"
+                                    Width="100"/>
+
+                            </DataGrid.Columns>
+
+                        </DataGrid>
+
+                        <TextBlock Grid.Row="3"
+                                   x:Name="SummaryText"
+                                   TextWrapping="Wrap"/>
+
+                    </Grid>
+
+                </Grid>
+
+            </TabItem>
+
+            <!-- Вкладка справочника деталей -->
+            <TabItem Header="Справочник деталей">
+
+                <Grid RowDefinitions="Auto,Auto,*"
+                      RowSpacing="8"
+                      Margin="5">
+
+                    <TextBlock Grid.Row="0"
+                               Classes="heading"
+                               Text="Детали"/>
+
+                    <WrapPanel Grid.Row="1">
+
+                        <Button Content="Добавить"
+                                Classes="add"
+                                Click="OnAddPartClick"/>
+
+                        <Button x:Name="EditPartButton"
+                                Content="Изменить"
+                                Classes="edit"
+                                Click="OnEditPartClick"/>
+
+                        <Button x:Name="DeletePartButton"
+                                Content="Удалить"
+                                Classes="delete"
+                                Click="OnDeletePartClick"/>
+
+                    </WrapPanel>
+
+                    <DataGrid Grid.Row="2"
+                              x:Name="PartsGrid">
+
+                        <DataGrid.Columns>
+
+                            <DataGridTextColumn
+                                x:DataType="model:Part"
+                                Header="Код детали"
+                                Binding="{CompiledBinding PartCode, Mode=OneWay}"
+                                Width="145"/>
+
+                            <DataGridTextColumn
+                                x:DataType="model:Part"
+                                Header="Наименование"
+                                Binding="{CompiledBinding PartName, Mode=OneWay}"
+                                Width="*"/>
+
+                            <DataGridTextColumn
+                                x:DataType="model:Part"
+                                Header="Тип"
+                                Binding="{CompiledBinding PartType, Mode=OneWay}"
+                                Width="180"/>
+
+                            <DataGridTextColumn
+                                x:DataType="model:Part"
+                                Header="Ед. изм."
+                                Binding="{CompiledBinding UnitOfMeasure, Mode=OneWay}"
+                                Width="85"/>
+
+                            <DataGridTextColumn
+                                x:DataType="model:Part"
+                                Header="Плановая цена"
+                                Binding="{CompiledBinding PlannedUnitPrice, Mode=OneWay,
+                                    StringFormat='{}{0:N2}'}"
+                                Width="135"/>
+
+                        </DataGrid.Columns>
+
+                    </DataGrid>
+
+                </Grid>
+
+            </TabItem>
+
+        </TabControl>
+
+        <!-- Строка состояния -->
+        <TextBlock Grid.Row="2"
+                   x:Name="StatusText"
+                   Text="Подключение к базе..."
+                   TextWrapping="Wrap"/>
+
+    </Grid>
+
+</Window>

@@ -1,0 +1,16 @@
+{
+    "dotnet.projectSdkPath": "/home/randajam/.local/share/dotnetup/dotnet/dotnet",
+    "sqltools.connections": [
+        {
+            "ssh": "Disabled",
+            "previewLimit": 50,
+            "server": "127.0.0.1",
+            "port": 5432,
+            "driver": "PostgreSQL",
+            "name": "Coursework9",
+            "database": "coursework9",
+            "username": "coursework9",
+            "password": "tt"
+        }
+    ]
+}
